@@ -80,7 +80,7 @@ fun NutritionSummaryScreen(
                 NutritionCoachCard(recommendation = uiState.recommendation)
             }
 
-            if (!uiState.recommendation.isBalanced) {
+            if (!uiState.recommendation.isBalanced && uiState.scannedFoods.isNotEmpty()) {
                 item {
                     Button(
                         onClick = onNavigateToRecommendations,
@@ -124,8 +124,26 @@ fun NutritionSummaryScreen(
                 }
             }
 
-            items(uiState.scannedFoods) { food ->
-                ScannedFoodRow(food = food)
+            if (uiState.scannedFoods.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Text(
+                            text = "No meal scanned yet. Tap 'Scan Meal' to analyze your plate.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(uiState.scannedFoods) { food ->
+                    ScannedFoodRow(food = food)
+                }
             }
 
             item {
@@ -138,7 +156,12 @@ fun NutritionSummaryScreen(
 @Preview(showBackground = true)
 @Composable
 private fun NutritionSummaryScreenPreview() {
+    val previewViewModel = remember {
+        DashboardViewModel().apply {
+            onFoodNamesScanned(listOf("Ugali", "Sukuma Wiki"))
+        }
+    }
     MaterialTheme {
-        NutritionSummaryScreen()
+        NutritionSummaryScreen(viewModel = previewViewModel)
     }
 }
