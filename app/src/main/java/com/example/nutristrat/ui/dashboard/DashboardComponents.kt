@@ -1,15 +1,10 @@
 package com.example.nutristrat.ui.dashboard
 
-
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -21,18 +16,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.nutristrat.domain.CoachRecommendation
-import com.example.nutristrat.domain.DailyNutritionSummary
-import com.example.nutristrat.domain.NutritionStatus
+import com.example.nutristrat.domain.FoodItem
+import com.example.nutristrat.domain.MealBalanceSummary
+import com.example.nutristrat.domain.RecommendedFood
 
 @Composable
-fun CalorieProgressRing(
-    consumed: Int,
-    target: Int,
+fun MealBalanceRing(
+    summary: MealBalanceSummary,
     modifier: Modifier = Modifier
 ) {
-    val progress = (consumed.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val remaining = target - consumed
-    val ringColor = if (remaining < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val progress = summary.balanceProgress
+    val presentCount = summary.presentGroups.size
+    val ringColor = if (presentCount == 4) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     Box(
@@ -59,18 +54,18 @@ fun CalorieProgressRing(
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "$consumed",
+                text = "$presentCount / 4",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "/ $target kcal",
+                text = "Nutrient Groups",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (remaining >= 0) "$remaining left" else "${-remaining} over",
+                text = if (presentCount == 4) "Balanced!" else "${4 - presentCount} Missing",
                 style = MaterialTheme.typography.labelMedium,
                 color = ringColor,
                 fontWeight = FontWeight.SemiBold
@@ -80,40 +75,40 @@ fun CalorieProgressRing(
 }
 
 @Composable
-fun MacroProgressSection(
-    summary: DailyNutritionSummary,
+fun NutrientGroupsSection(
+    summary: MealBalanceSummary,
     modifier: Modifier = Modifier
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Macronutrients",
+                text = "Detected Nutrient Groups",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
-            MacroBarRow("Protein", summary.consumedProtein, summary.targetProtein, Color(0xFF2E7D32))
-            MacroBarRow("Carbs", summary.consumedCarbs, summary.targetCarbs, Color(0xFF1565C0))
-            MacroBarRow("Fat", summary.consumedFat, summary.targetFat, Color(0xFFEF6C00))
+            NutrientGroupBar("Carbohydrates", summary.hasCarbs, Color(0xFF1565C0))
+            NutrientGroupBar("Protein", summary.hasProtein, Color(0xFF2E7D32))
+            NutrientGroupBar("Fats", summary.hasFats, Color(0xFFEF6C00))
+            NutrientGroupBar("Fiber & Vitamins", summary.hasFiberVitamins, Color(0xFF6A1B9A))
         }
     }
 }
 
 @Composable
-private fun MacroBarRow(
+private fun NutrientGroupBar(
     label: String,
-    consumed: Int,
-    target: Int,
+    isPresent: Boolean,
     color: Color
 ) {
-    val progress = (consumed.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f)
-
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -121,13 +116,14 @@ private fun MacroBarRow(
         ) {
             Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Text(
-                text = "${consumed}g / ${target}g",
+                text = if (isPresent) "Present" else "Missing",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = FontWeight.SemiBold,
+                color = if (isPresent) color else MaterialTheme.colorScheme.error
             )
         }
         LinearProgressIndicator(
-            progress = { progress },
+            progress = { if (isPresent) 1f else 0f },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp),
@@ -143,12 +139,12 @@ fun NutritionCoachCard(
     recommendation: CoachRecommendation,
     modifier: Modifier = Modifier
 ) {
-    val (containerColor, icon) = when (recommendation.status) {
-        NutritionStatus.ON_TRACK -> MaterialTheme.colorScheme.primaryContainer to Icons.Default.CheckCircle
-        NutritionStatus.NEEDS_PROTEIN -> MaterialTheme.colorScheme.secondaryContainer to Icons.Default.Star
-        NutritionStatus.NEEDS_ENERGY -> MaterialTheme.colorScheme.tertiaryContainer to Icons.Default.Info
-        NutritionStatus.OVER_LIMIT -> MaterialTheme.colorScheme.errorContainer to Icons.Default.Warning
+    val containerColor = if (recommendation.isBalanced) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
     }
+    val icon = if (recommendation.isBalanced) Icons.Default.CheckCircle else Icons.Default.Warning
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -170,36 +166,21 @@ fun NutritionCoachCard(
                     fontWeight = FontWeight.Bold
                 )
             }
-
             Text(
                 text = recommendation.message,
                 style = MaterialTheme.typography.bodyMedium
             )
-
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Suggested Options:",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(recommendation.suggestedFoods) { food ->
-                    SuggestionChip(
-                        onClick = { },
-                        label = { Text(food) }
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-fun MealSummaryRow(
-    meal: DashboardMealItem,
+fun ScannedFoodRow(
+    food: FoodItem,
     modifier: Modifier = Modifier
 ) {
+    val groupsText = food.nutrientGroups().joinToString(" • ") { it.label }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp)
@@ -213,22 +194,61 @@ fun MealSummaryRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = meal.name,
+                    text = food.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "${meal.time} • P:${meal.protein}g  C:${meal.carbs}g  F:${meal.fat}g",
+                    text = groupsText.ifEmpty { "No primary groups detected" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(
-                text = "${meal.calories} kcal",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+        }
+    }
+}
+
+@Composable
+fun RecommendedFoodCard(
+    food: RecommendedFood,
+    modifier: Modifier = Modifier
+) {
+    val suppliesText = food.suppliedGroups.joinToString(", ") { it.label }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = food.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Adds: $suppliesText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "${food.matchPercent}% match",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
     }
 }

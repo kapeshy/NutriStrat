@@ -1,158 +1,223 @@
 package com.example.nutristrat.domain
 
+import java.io.BufferedReader
+import java.io.InputStream
+import java.io.InputStreamReader
 import kotlin.math.sqrt
 
-data class DailyNutritionSummary(
-    val consumedCalories: Int,
-    val targetCalories: Int,
-    val consumedProtein: Int,
-    val targetProtein: Int,
-    val consumedCarbs: Int,
-    val targetCarbs: Int,
-    val consumedFat: Int,
-    val targetFat: Int
+enum class NutrientGroup(val label: String) {
+    PROTEIN("Protein"),
+    CARBS("Carbohydrates"),
+    FATS("Fats"),
+    FIBER_VITAMINS("Fiber & Vitamins")
+}
+
+data class FoodItem(
+    val id: Int,
+    val name: String,
+    val category: String,
+    val isVeg: Boolean,
+    val avgRating: Double,
+    val hasProtein: Boolean,
+    val hasCarbs: Boolean,
+    val hasFats: Boolean,
+    val hasFiberVitamins: Boolean
+) {
+    fun toVector(): DoubleArray = doubleArrayOf(
+        if (hasProtein) 1.0 else 0.0,
+        if (hasCarbs) 1.0 else 0.0,
+        if (hasFats) 1.0 else 0.0,
+        if (hasFiberVitamins) 1.0 else 0.0
+    )
+
+    fun nutrientGroups(): List<NutrientGroup> = buildList {
+        if (hasProtein) add(NutrientGroup.PROTEIN)
+        if (hasCarbs) add(NutrientGroup.CARBS)
+        if (hasFats) add(NutrientGroup.FATS)
+        if (hasFiberVitamins) add(NutrientGroup.FIBER_VITAMINS)
+    }
+}
+
+data class MealBalanceSummary(
+    val scannedFoods: List<String>,
+    val hasProtein: Boolean,
+    val hasCarbs: Boolean,
+    val hasFats: Boolean,
+    val hasFiberVitamins: Boolean
+) {
+    val presentGroups: List<NutrientGroup>
+        get() = buildList {
+            if (hasProtein) add(NutrientGroup.PROTEIN)
+            if (hasCarbs) add(NutrientGroup.CARBS)
+            if (hasFats) add(NutrientGroup.FATS)
+            if (hasFiberVitamins) add(NutrientGroup.FIBER_VITAMINS)
+        }
+
+    val missingGroups: List<NutrientGroup>
+        get() = NutrientGroup.entries.filterNot { it in presentGroups }
+
+    val balanceProgress: Float
+        get() = presentGroups.size / 4f
+}
+
+data class RecommendedFood(
+    val name: String,
+    val suppliedGroups: List<NutrientGroup>,
+    val matchPercent: Int,
+    val rating: Double
 )
 
 data class CoachRecommendation(
     val title: String,
     val message: String,
-    val suggestedFoods: List<String>,
-    val status: NutritionStatus
+    val isBalanced: Boolean,
+    val recommendedFoods: List<RecommendedFood>
 )
 
-enum class NutritionStatus {
-    ON_TRACK,
-    NEEDS_PROTEIN,
-    NEEDS_ENERGY,
-    OVER_LIMIT
-}
+class NutritionRecommender(
+    private val foodCatalog: List<FoodItem> = defaultPreviewCatalog()
+) {
 
-data class FoodCandidate(
-    val name: String,
-    val calories: Int,
-    val protein: Double,
-    val carbs: Double,
-    val fat: Double
-)
+    /**
+     * Takes the list of food names detected by the camera AI, determines which of the
+     * 4 nutrient groups are present/missing, and recommends complementary foods.
+     */
+    fun analyzeMeal(detectedFoods: List<FoodItem>): Pair<MealBalanceSummary, CoachRecommendation> {
+        val summary = MealBalanceSummary(
+            scannedFoods = detectedFoods.map { it.name },
+            hasProtein = detectedFoods.any { it.hasProtein },
+            hasCarbs = detectedFoods.any { it.hasCarbs },
+            hasFats = detectedFoods.any { it.hasFats },
+            hasFiberVitamins = detectedFoods.any { it.hasFiberVitamins }
+        )
 
-class NutritionRecommender {
+        val recommendation = generateRecommendation(summary)
+        return summary to recommendation
+    }
 
-    // Local food catalog with macro vectors (Protein, Carbs, Fat in grams)
-    private val foodCatalog = listOf(
-        // High Protein
-        FoodCandidate("Grilled Tilapia", 220, protein = 40.0, carbs = 0.0, fat = 6.0),
-        FoodCandidate("Grilled Chicken Breast", 250, protein = 45.0, carbs = 0.0, fat = 6.0),
-        FoodCandidate("Fried Omena (1 cup)", 240, protein = 34.0, carbs = 2.0, fat = 10.0),
-        FoodCandidate("Lean Beef Stew", 280, protein = 32.0, carbs = 6.0, fat = 14.0),
-        FoodCandidate("Boiled Eggs (2)", 155, protein = 13.0, carbs = 1.0, fat = 11.0),
-        FoodCandidate("Scrambled Eggs & Spinach", 210, protein = 16.0, carbs = 4.0, fat = 14.0),
-        FoodCandidate("Plain Greek Yogurt (1 cup)", 140, protein = 18.0, carbs = 8.0, fat = 4.0),
-        FoodCandidate("Tuna & Kachumbari Bowl", 230, protein = 30.0, carbs = 10.0, fat = 7.0),
+    fun generateRecommendation(summary: MealBalanceSummary): CoachRecommendation {
+        val missing = summary.missingGroups
 
-        // Balanced Kenyan Staples
-        FoodCandidate("Ndengu (Green Grams)", 230, protein = 16.0, carbs = 38.0, fat = 1.5),
-        FoodCandidate("Githeri & Avocado", 480, protein = 18.0, carbs = 62.0, fat = 18.0),
-        FoodCandidate("Rice & Beans (Mchele na Maharagwe)", 410, protein = 15.0, carbs = 78.0, fat = 4.0),
-        FoodCandidate("Ugali, Sukuma & Beef Stew", 560, protein = 34.0, carbs = 68.0, fat = 16.0),
-        FoodCandidate("Beef Pilau & Kachumbari", 520, protein = 24.0, carbs = 72.0, fat = 15.0),
-        FoodCandidate("Mukimo & Beef Stew", 510, protein = 28.0, carbs = 64.0, fat = 15.0),
-        FoodCandidate("Matoke & Lean Beef", 430, protein = 26.0, carbs = 58.0, fat = 10.0),
-        FoodCandidate("Chapati (1) & Ndengu", 450, protein = 18.0, carbs = 68.0, fat = 11.0),
-        FoodCandidate("Kamande (Lentils) & Rice", 390, protein = 17.0, carbs = 72.0, fat = 3.5),
-
-        // Energy & Complex Carbs
-        FoodCandidate("Ugali & Sukuma Wiki", 340, protein = 8.0, carbs = 70.0, fat = 3.0),
-        FoodCandidate("Boiled Sweet Potatoes (Ngwaci)", 260, protein = 4.0, carbs = 60.0, fat = 0.5),
-        FoodCandidate("Boiled Arrowroots (Nduma)", 240, protein = 3.5, carbs = 56.0, fat = 0.4),
-        FoodCandidate("Oatmeal with Banana", 310, protein = 10.0, carbs = 58.0, fat = 5.0),
-
-        // Healthy Fats & Dairy Snacks
-        FoodCandidate("Plain Mala (1 cup)", 150, protein = 8.0, carbs = 12.0, fat = 8.0),
-        FoodCandidate("Roasted Groundnuts (Handful)", 170, protein = 7.0, carbs = 6.0, fat = 14.0),
-        FoodCandidate("Half Avocado with Lemon", 160, protein = 2.0, carbs = 8.5, fat = 15.0),
-
-        // Light / Low-Calorie Options (Ideal when near or over limit)
-        FoodCandidate("Steamed Managu / Terere", 75, protein = 5.0, carbs = 10.0, fat = 2.0),
-        FoodCandidate("Kachumbari Salad", 60, protein = 2.0, carbs = 12.0, fat = 0.5),
-        FoodCandidate("Watermelon Slices", 85, protein = 1.5, carbs = 21.0, fat = 0.4),
-        FoodCandidate("Fresh Mango Slices", 100, protein = 1.4, carbs = 25.0, fat = 0.6)
-    )
-
-    fun generateRecommendation(summary: DailyNutritionSummary): CoachRecommendation {
-        val remainingCalories = summary.targetCalories - summary.consumedCalories
-        val remainingProtein = (summary.targetProtein - summary.consumedProtein).coerceAtLeast(0)
-        val remainingCarbs = (summary.targetCarbs - summary.consumedCarbs).coerceAtLeast(0)
-        val remainingFat = (summary.targetFat - summary.consumedFat).coerceAtLeast(0)
-
-        // 1. Determine status & message
-        val (status, title, message) = when {
-            remainingCalories < -150 -> Triple(
-                NutritionStatus.OVER_LIMIT,
-                "Daily Target Exceeded",
-                "You're ${-remainingCalories} kcal over your goal. Stick to very light, hydrating options."
-            )
-            remainingProtein >= 25 && remainingCalories >= 200 -> Triple(
-                NutritionStatus.NEEDS_PROTEIN,
-                "Boost Your Protein",
-                "You still need ${remainingProtein}g of protein today to hit your target."
-            )
-            remainingCalories >= 500 && remainingCarbs >= 50 -> Triple(
-                NutritionStatus.NEEDS_ENERGY,
-                "Fuel Up with Balanced Energy",
-                "You have $remainingCalories kcal left today. A balanced meal will keep your energy steady."
-            )
-            else -> Triple(
-                NutritionStatus.ON_TRACK,
-                "You're Right on Track!",
-                "Great balance today. You have $remainingCalories kcal remaining if you need a light snack."
+        if (missing.isEmpty()) {
+            return CoachRecommendation(
+                title = "Balanced Meal!",
+                message = "Great job! Your meal covers all 4 essential nutrient groups: Protein, Carbohydrates, Fats, and Fiber & Vitamins.",
+                isBalanced = true,
+                recommendedFoods = emptyList()
             )
         }
 
-        // 2. Rank foods using Cosine Similarity against the user's remaining macro vector
-        val suggestedFoods = if (status == NutritionStatus.OVER_LIMIT) {
-            foodCatalog.sortedBy { it.calories }.take(3).map { it.name }
-        } else {
-            val needVector = doubleArrayOf(
-                remainingProtein.toDouble(),
-                remainingCarbs.toDouble(),
-                remainingFat.toDouble()
-            )
+        // 4D target vector: 1.0 for each missing nutrient group, 0.0 for groups already present
+        val missingVector = doubleArrayOf(
+            if (!summary.hasProtein) 1.0 else 0.0,
+            if (!summary.hasCarbs) 1.0 else 0.0,
+            if (!summary.hasFats) 1.0 else 0.0,
+            if (!summary.hasFiberVitamins) 1.0 else 0.0
+        )
 
-            foodCatalog
-                .filter { it.calories <= (remainingCalories + 100).coerceAtLeast(150) }
-                .map { food ->
-                    val foodVector = doubleArrayOf(food.protein, food.carbs, food.fat)
-                    val score = cosineSimilarity(needVector, foodVector)
-                    food to score
-                }
-                .sortedByDescending { it.second }
-                .take(4)
-                .map { (food, score) ->
-                    val matchPercent = (score * 100).toInt()
-                    "${food.name} ($matchPercent%)"
-                }
-        }
+        val scannedNamesLower = summary.scannedFoods.map { it.lowercase() }.toSet()
+
+        val recommendations = foodCatalog
+            .filter { it.name.lowercase() !in scannedNamesLower }
+            .filter { !it.category.equals("Dessert", ignoreCase = true) }
+            .map { food ->
+                val score = cosineSimilarity(missingVector, food.toVector())
+                food to score
+            }
+            .filter { (_, score) -> score > 0.0 }
+            .sortedWith(
+                compareByDescending<Pair<FoodItem, Double>> { it.second }
+                    .thenByDescending { it.first.avgRating }
+            )
+            .take(5)
+            .map { (food, score) ->
+                RecommendedFood(
+                    name = food.name.replaceFirstChar { it.uppercase() },
+                    suppliedGroups = food.nutrientGroups().filter { it in missing },
+                    matchPercent = (score * 100).toInt(),
+                    rating = food.avgRating
+                )
+            }
+
+        val missingText = missing.joinToString(" & ") { it.label }
 
         return CoachRecommendation(
-            title = title,
-            message = message,
-            suggestedFoods = suggestedFoods,
-            status = status
+            title = "Missing $missingText",
+            message = "Your scanned meal lacks $missingText. Add one of these complementary foods to make it a balanced diet:",
+            isBalanced = false,
+            recommendedFoods = recommendations
         )
     }
 
     internal fun cosineSimilarity(vecA: DoubleArray, vecB: DoubleArray): Double {
-        var dotProduct = 0.0
+        var dot = 0.0
         var normA = 0.0
         var normB = 0.0
-
         for (i in vecA.indices) {
-            dotProduct += vecA[i] * vecB[i]
+            dot += vecA[i] * vecB[i]
             normA += vecA[i] * vecA[i]
             normB += vecB[i] * vecB[i]
         }
+        val denom = sqrt(normA) * sqrt(normB)
+        return if (denom == 0.0) 0.0 else dot / denom
+    }
 
-        val denominator = sqrt(normA) * sqrt(normB)
-        return if (denominator == 0.0) 0.0 else dotProduct / denominator
+    companion object {
+        /**
+         * Loads enriched_food_data.csv from app/src/main/assets/
+         * Columns: Food_ID,Name,C_Type,Veg_Non,Describe,Avg_Rating,Rating_Count,Protein,Carbs,Fats,Fiber_Vitamins
+         */
+        fun loadCatalogFromCsv(inputStream: InputStream): List<FoodItem> {
+            val items = mutableListOf<FoodItem>()
+            BufferedReader(InputStreamReader(inputStream)).useLines { lines ->
+                lines.drop(1).forEach { line ->
+                    if (line.isBlank()) return@forEach
+                    val cols = parseCsvLine(line)
+                    if (cols.size >= 11) {
+                        items.add(
+                            FoodItem(
+                                id = cols[0].toIntOrNull() ?: 0,
+                                name = cols[1].trim(),
+                                category = cols[2].trim(),
+                                isVeg = cols[3].trim().equals("veg", ignoreCase = true),
+                                avgRating = cols[5].toDoubleOrNull() ?: 0.0,
+                                hasProtein = cols[7].trim() == "1",
+                                hasCarbs = cols[8].trim() == "1",
+                                hasFats = cols[9].trim() == "1",
+                                hasFiberVitamins = cols[10].trim() == "1"
+                            )
+                        )
+                    }
+                }
+            }
+            return items
+        }
+
+        private fun parseCsvLine(line: String): List<String> {
+            val result = mutableListOf<String>()
+            val current = StringBuilder()
+            var inQuotes = false
+            for (ch in line) {
+                when {
+                    ch == '"' -> inQuotes = !inQuotes
+                    ch == ',' && !inQuotes -> {
+                        result.add(current.toString())
+                        current.clear()
+                    }
+                    else -> current.append(ch)
+                }
+            }
+            result.add(current.toString())
+            return result
+        }
+
+        // Small fallback used only in Android Studio @Preview when assets aren't loaded
+        fun defaultPreviewCatalog(): List<FoodItem> = listOf(
+            FoodItem(1, "Avocado Slices", "Healthy Food", true, 8.5, hasProtein = false, hasCarbs = false, hasFats = true, hasFiberVitamins = true),
+            FoodItem(2, "Grilled Beef", "Healthy Food", false, 8.2, hasProtein = true, hasCarbs = false, hasFats = true, hasFiberVitamins = false),
+            FoodItem(3, "Boiled Eggs", "Healthy Food", false, 7.9, hasProtein = true, hasCarbs = false, hasFats = true, hasFiberVitamins = false),
+            FoodItem(4, "Grilled Tilapia", "Healthy Food", false, 8.4, hasProtein = true, hasCarbs = false, hasFats = false, hasFiberVitamins = false),
+            FoodItem(5, "Roasted Groundnuts", "Snack", true, 7.5, hasProtein = true, hasCarbs = false, hasFats = true, hasFiberVitamins = false)
+        )
     }
 }
