@@ -1,92 +1,126 @@
 package com.example.nutristrat.ui.dashboard
 
-
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import com.example.nutristrat.domain.CoachRecommendation
-import com.example.nutristrat.domain.DailyNutritionSummary
+import com.example.nutristrat.domain.FoodItem
+import com.example.nutristrat.domain.MealBalanceSummary
 import com.example.nutristrat.domain.NutritionRecommender
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-data class DashboardMealItem(
-    val name: String,
-    val time: String,
-    val calories: Int,
-    val protein: Int,
-    val carbs: Int,
-    val fat: Int
-)
-
 data class DashboardUiState(
-    val userName: String = "Guest",
-    val userEmail: String = "",
-    val summary: DailyNutritionSummary,
+    val userName: String = "Alex",
+    val summary: MealBalanceSummary,
     val recommendation: CoachRecommendation,
-    val todayMeals: List<DashboardMealItem>
+    val scannedFoods: List<FoodItem>,
+    val isCatalogLoaded: Boolean = false
 )
 
 class DashboardViewModel(
-    private val recommender: NutritionRecommender = NutritionRecommender()
+    private var recommender: NutritionRecommender = NutritionRecommender()
 ) : ViewModel() {
 
-    private val defaultTargets = Triple(2200, 120, 260) // Calories, Protein(g), Carbs(g)
-    private val targetFat = 70
+    private var loadedCatalog: List<FoodItem> = NutritionRecommender.defaultPreviewCatalog()
 
-    private val initialMeals = listOf(
-        DashboardMealItem("Mandazi (2) & Chai", "08:15 AM", calories = 420, protein = 8, carbs = 62, fat = 16),
-        DashboardMealItem("Githeri & Avocado", "01:10 PM", calories = 650, protein = 24, carbs = 88, fat = 22)
-    )
-
-    private val _uiState = MutableStateFlow(buildState(initialMeals))
+    // Starts empty so real scans aren't confused with hardcoded placeholder meals
+    private val _uiState = MutableStateFlow(createState(emptyList()))
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
-    fun setCurrentUser(name: String, email: String) {
-        _uiState.update { current ->
-            current.copy(
-                userName = name.ifBlank { "User" },
-                userEmail = email
-            )
-        }
-    }
-
-    private fun buildState(meals: List<DashboardMealItem>): DashboardUiState {
-        val summary = DailyNutritionSummary(
-            consumedCalories = meals.sumOf { it.calories },
-            targetCalories = defaultTargets.first,
-            consumedProtein = meals.sumOf { it.protein },
-            targetProtein = defaultTargets.second,
-            consumedCarbs = meals.sumOf { it.carbs },
-            targetCarbs = defaultTargets.third,
-            consumedFat = meals.sumOf { it.fat },
-            targetFat = targetFat
-        )
+    private fun createState(foods: List<FoodItem>, catalogLoaded: Boolean = false): DashboardUiState {
+        val (summary, recommendation) = recommender.analyzeMeal(foods)
         return DashboardUiState(
             summary = summary,
-            recommendation = recommender.generateRecommendation(summary),
-            todayMeals = meals
+            recommendation = recommendation,
+            scannedFoods = foods,
+            isCatalogLoaded = catalogLoaded
         )
+    }
+
+    fun loadCatalogFromAssets(context: Context) {
+        if (_uiState.value.isCatalogLoaded) return
+        try {
+            context.assets.open("enriched_food_data.csv").use { stream ->
+                val catalog = NutritionRecommender.loadCatalogFromCsv(stream)
+                if (catalog.isNotEmpty()) {
+                    loadedCatalog = catalog
+                    recommender = NutritionRecommender(catalog)
+                    _uiState.update { current ->
+                        val (summary, recommendation) = recommender.analyzeMeal(current.scannedFoods)
+                        current.copy(
+                            summary = summary,
+                            recommendation = recommendation,
+                            isCatalogLoaded = true
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Keeps fallback catalog in @Preview
+        }
     }
 
     /**
-     * Handy for demoing live updates to the Calorie Ring and AI Coach
-     * before Member 1's Room database is merged.
+     * Option 1: Call this if the Camera AI returns full FoodItem objects.
      */
-    fun addSampleMeal(meal: DashboardMealItem) {
+    fun onFoodsScanned(detectedFoods: List<FoodItem>) {
         _uiState.update { current ->
-            val updatedMeals = current.todayMeals + meal
-            val updatedSummary = current.summary.copy(
-                consumedCalories = updatedMeals.sumOf { it.calories },
-                consumedProtein = updatedMeals.sumOf { it.protein },
-                consumedCarbs = updatedMeals.sumOf { it.carbs },
-                consumedFat = updatedMeals.sumOf { it.fat }
-            )
+            val (summary, recommendation) = recommender.analyzeMeal(detectedFoods)
             current.copy(
-                summary = updatedSummary,
-                recommendation = recommender.generateRecommendation(updatedSummary),
-                todayMeals = updatedMeals
+                summary = summary,
+                recommendation = recommendation,
+                scannedFoods = detectedFoods
             )
         }
+    }
+
+    /**
+     * Option 2: Call this if the Camera AI only returns food names (e.g. ["Ugali", "Sukuma"]).
+     * Matches each name against enriched_food_data.csv (plus common Kenyan staples).
+     */
+    fun onFoodNamesScanned(detectedNames: List<String>) {
+        val matchedFoods = detectedNames.mapIndexed { index, rawName ->
+            val query = rawName.trim().lowercase()
+            loadedCatalog.firstOrNull { it.name.lowercase().contains(query) }
+                ?: mapCommonLocalFood(index, rawName.trim())
+        }
+        onFoodsScanned(matchedFoods)
+    }
+
+    /**
+     * Demo helper for testing live updates on the Dashboard.
+     */
+    fun addFoodToCurrentMeal(food: FoodItem) {
+        _uiState.update { current ->
+            val updatedFoods = current.scannedFoods + food
+            val (summary, recommendation) = recommender.analyzeMeal(updatedFoods)
+            current.copy(
+                summary = summary,
+                recommendation = recommendation,
+                scannedFoods = updatedFoods
+            )
+        }
+    }
+
+    private fun mapCommonLocalFood(index: Int, name: String): FoodItem {
+        val lower = name.lowercase()
+        val hasProtein = listOf("beef", "chicken", "fish", "tilapia", "egg", "beans", "ndengu", "omena", "meat", "githeri", "milk", "yogurt").any { it in lower }
+        val hasCarbs = listOf("ugali", "rice", "chapati", "bread", "mandazi", "potato", "pilau", "githeri", "matoke", "pasta", "nduma", "sweet potato").any { it in lower }
+        val hasFats = listOf("avocado", "oil", "butter", "nut", "groundnut", "peanut", "beef", "egg", "mandazi", "chapati", "cheese").any { it in lower }
+        val hasFiber = listOf("sukuma", "spinach", "cabbage", "salad", "kachumbari", "tomato", "managu", "terere", "vegetable", "fruit", "avocado", "mango", "banana").any { it in lower }
+
+        return FoodItem(
+            id = 9000 + index,
+            name = name,
+            category = "Scanned Food",
+            isVeg = !listOf("beef", "chicken", "fish", "tilapia", "omena", "meat", "egg").any { it in lower },
+            avgRating = 7.5,
+            hasProtein = hasProtein,
+            hasCarbs = hasCarbs,
+            hasFats = hasFats,
+            hasFiberVitamins = hasFiber
+        )
     }
 }

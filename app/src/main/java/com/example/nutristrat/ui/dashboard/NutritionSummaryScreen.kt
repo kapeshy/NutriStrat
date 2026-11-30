@@ -1,30 +1,32 @@
 package com.example.nutristrat.ui.dashboard
 
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.nutristrat.domain.FoodItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NutritionSummaryScreen(
     viewModel: DashboardViewModel = remember { DashboardViewModel() },
     onNavigateToScanner: () -> Unit = {},
-    onNavigateToHistory: () -> Unit = {},
     onNavigateToRecommendations: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        viewModel.loadCatalogFromAssets(context)
+    }
+
     val uiState by viewModel.uiState.collectAsState()
 
     Scaffold(
@@ -38,7 +40,7 @@ fun NutritionSummaryScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Today's Nutrition Overview",
+                            text = "Meal Balance Overview",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -92,30 +94,34 @@ fun NutritionSummaryScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Calorie Ring
             item {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CalorieProgressRing(
-                        consumed = uiState.summary.consumedCalories,
-                        target = uiState.summary.targetCalories
-                    )
+                    MealBalanceRing(summary = uiState.summary)
                 }
             }
 
-            // 2. Macronutrient Progress Bars
             item {
-                MacroProgressSection(summary = uiState.summary)
+                NutrientGroupsSection(summary = uiState.summary)
             }
 
-            // 3. Personalized AI Nutrition Coach
             item {
                 NutritionCoachCard(recommendation = uiState.recommendation)
             }
 
-            // 4. Today's Meals Header + Quick Demo Button
+            if (!uiState.recommendation.isBalanced && uiState.scannedFoods.isNotEmpty()) {
+                item {
+                    Button(
+                        onClick = onNavigateToRecommendations,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("View Complementary Food Suggestions")
+                    }
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -123,36 +129,54 @@ fun NutritionSummaryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Today's Meals",
+                        text = "Scanned Meal Items",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     TextButton(
                         onClick = {
-                            // Demo button to test live ring & AI coach updates
-                            viewModel.addSampleMeal(
-                                DashboardMealItem(
-                                    name = "Grilled Tilapia & Ugali",
-                                    time = "07:30 PM",
-                                    calories = 580,
-                                    protein = 42,
-                                    carbs = 65,
-                                    fat = 14
+                            viewModel.addFoodToCurrentMeal(
+                                FoodItem(
+                                    id = 1003,
+                                    name = "Grilled Beef & Avocado",
+                                    category = "Kenyan Staple",
+                                    isVeg = false,
+                                    avgRating = 9.0,
+                                    hasProtein = true,
+                                    hasCarbs = false,
+                                    hasFats = true,
+                                    hasFiberVitamins = false
                                 )
                             )
                         }
                     ) {
-                        Text("+ Test Log")
+                        Text("+ Test Add Beef")
                     }
                 }
             }
 
-            // 5. Meal List
-            items(uiState.todayMeals) { meal ->
-                MealSummaryRow(meal = meal)
+            if (uiState.scannedFoods.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Text(
+                            text = "No meal scanned yet. Tap 'Scan Meal' to analyze your plate.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(uiState.scannedFoods) { food ->
+                    ScannedFoodRow(food = food)
+                }
             }
 
-            // Bottom spacer so FAB doesn't cover the last meal card
             item {
                 Spacer(modifier = Modifier.height(72.dp))
             }
@@ -162,8 +186,13 @@ fun NutritionSummaryScreen(
 
 @Preview(showBackground = true)
 @Composable
-private fun DashboardScreenPreview() {
+private fun NutritionSummaryScreenPreview() {
+    val previewViewModel = remember {
+        DashboardViewModel().apply {
+            onFoodNamesScanned(listOf("Ugali", "Sukuma Wiki"))
+        }
+    }
     MaterialTheme {
-        NutritionSummaryScreen()
+        NutritionSummaryScreen(viewModel = previewViewModel)
     }
 }
