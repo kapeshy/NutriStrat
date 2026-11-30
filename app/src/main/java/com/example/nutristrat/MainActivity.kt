@@ -151,11 +151,14 @@ fun AppNavigation(navController: NavHostController) {
                 NutriBottomBar(
                     currentRoute = currentRoute ?: "dashboard",
                     onNavigate = { route ->
-                        if (route != currentRoute) {
+                        if (route == "dashboard") {
+                            navController.navigate("dashboard") {
+                                popUpTo("dashboard") { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        } else if (route != currentRoute) {
                             navController.navigate(route) {
-                                popUpTo("dashboard") {
-                                    saveState = true
-                                }
+                                popUpTo("dashboard") { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }

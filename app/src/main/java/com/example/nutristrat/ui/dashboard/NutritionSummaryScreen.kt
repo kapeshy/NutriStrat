@@ -47,11 +47,42 @@ fun NutritionSummaryScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onNavigateToScanner,
-                icon = { Icon(Icons.Default.Add, contentDescription = "Scan Meal") },
-                text = { Text("Scan Meal") }
-            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        viewModel.addSampleMeal(
+                            DashboardMealItem(
+                                name = "Grilled Tilapia & Ugali",
+                                time = "07:30 PM",
+                                calories = 580,
+                                protein = 42,
+                                carbs = 65,
+                                fat = 14
+                            )
+                        )
+                    },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Test Log")
+                        Spacer(Modifier.width(4.dp))
+                        Text("Test Log", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                ExtendedFloatingActionButton(
+                    onClick = onNavigateToScanner,
+                    icon = { Icon(Icons.Default.Add, contentDescription = "Scan Meal") },
+                    text = { Text("Scan Meal") }
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(
